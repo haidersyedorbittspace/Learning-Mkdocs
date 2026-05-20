@@ -14,8 +14,8 @@ function [t_history, state_history] = propagateOrbit(jd0, state0_eci, dt_s, tspa
 %                      .gravity_order   (default 180) Gravity field order
 %                      .use_drag        (default true) Atmospheric drag
 %                      .use_jb2008      (default false) true = JB2008 drag (requires data up to
-%                                         epoch; ~2026 limit), false = NRLMSISE-00 + MSAFE
-%                                         (forecast-capable, works for future epochs)
+%                                         epoch; ~2026 limit), false = NRLMSISE-00 + CSSI
+%                                         (same data source as MATLAB getSpaceweatherdata.m)
 %                      .use_srp         (default true) Solar radiation pressure
 %                      .use_third_body  (default true) Sun + Moon third body
 %                      .use_relativity  (default true) General relativistic
@@ -79,6 +79,7 @@ function [t_history, state_history] = propagateOrbit(jd0, state0_eci, dt_s, tspa
     import org.orekit.forces.gravity.OceanTides;
     import org.orekit.models.earth.atmosphere.NRLMSISE00;
     import org.orekit.models.earth.atmosphere.data.MarshallSolarActivityFutureEstimation;
+    import org.orekit.models.earth.atmosphere.data.CssiSpaceWeatherData;
     import org.orekit.models.earth.atmosphere.JB2008;
     import org.orekit.models.earth.atmosphere.data.JB2008SpaceEnvironmentData;
     import org.orekit.bodies.CelestialBodyFactory;
@@ -183,15 +184,12 @@ function [t_history, state_history] = propagateOrbit(jd0, state0_eci, dt_s, tspa
                 JB2008SpaceEnvironmentData.DEFAULT_SUPPORTED_NAMES_DTC);
             atm_model = JB2008(sw_jb, sun_body, earth_shape);
         else
-            % NRLMSISE-00 + MSAFE: solar activity forecasts available for
-            % future epochs (beyond 2026); use for mission dates post-2026.
-            strength  = javaMethod('valueOf', ...
-                'org.orekit.models.earth.atmosphere.data.MarshallSolarActivityFutureEstimation$StrengthLevel', ...
-                'AVERAGE');
-            msafe     = MarshallSolarActivityFutureEstimation( ...
-                MarshallSolarActivityFutureEstimation.DEFAULT_SUPPORTED_NAMES, ...
-                strength);
-            atm_model = NRLMSISE00(msafe, sun_body, earth_shape);
+            % NRLMSISE-00 + CssiSpaceWeatherData: uses the same historical
+            % daily SW data file as the MATLAB-side getSpaceweatherdata.m so
+            % F10.7 and Ap inputs are identical on both ends.
+            cssi      = CssiSpaceWeatherData( ...
+                CssiSpaceWeatherData.DEFAULT_SUPPORTED_NAMES);
+            atm_model = NRLMSISE00(cssi, sun_body, earth_shape);
         end
         propagator.addForceModel(DragForce(atm_model, drag_cross));
     end
@@ -285,7 +283,7 @@ function opts = applyDefaults(opts)
     if ~isfield(opts, 'Cr'),              opts.Cr              = 1.8;     end
     if ~isfield(opts, 'area_drag_m2'),    opts.area_drag_m2    = 1.0;     end
     if ~isfield(opts, 'area_srp_m2'),     opts.area_srp_m2     = 1.0;     end
-    if ~isfield(opts, 'iers_convention'), opts.iers_convention = '2010';  end
+    if ~isfield(opts, 'iers_convention'), opts.iers_convention = '1996';  end
     if ~isfield(opts, 'integrator'),      opts.integrator      = 'DOP853'; end
     if ~isfield(opts, 'min_step_s'),      opts.min_step_s      = 1.0;     end
     if ~isfield(opts, 'max_step_s'),      opts.max_step_s      = 20.0;    end
