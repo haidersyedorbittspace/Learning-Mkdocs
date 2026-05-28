@@ -24,3 +24,9 @@ desktop.ini
 
 # Decompiled Java classes (from checkEGM2008 jar inspection)
 org/
+
+# GRACE-FO data (re-fetchable from PO.DAAC via earthaccess; too large to version)
+gracefo_data/
+
+# earthaccess / OPeNDAP config
+.dodsrc

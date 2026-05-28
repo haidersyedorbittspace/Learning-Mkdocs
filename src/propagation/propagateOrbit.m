@@ -1,4 +1,4 @@
-function [t_history, state_history] = propagateOrbit(jd0, state0_eci, dt_s, tspan_s, opts)
+function [t_history, state_history, accel_history] = propagateOrbit(jd0, state0_eci, dt_s, tspan_s, opts)
 % propagateOrbit  High-fidelity numerical orbit propagator using Orekit.
 %
 %   [t_history, state_history] = propagateOrbit(jd0, state0_eci, dt_s, tspan_s)
@@ -249,8 +249,9 @@ function [t_history, state_history] = propagateOrbit(jd0, state0_eci, dt_s, tspa
     %% Extract ephemeris at uniform steps
     ephem = ephem_gen.getGeneratedEphemeris();
     n_pts = floor(abs(tspan_s) / abs(dt_s)) + 1;
-    t_history    = zeros(n_pts, 1);
+    t_history     = zeros(n_pts, 1);
     state_history = zeros(n_pts, 6);
+    accel_history = zeros(n_pts, 3);
 
     for k = 1:n_pts
         elapsed = (k - 1) * dt_s;
@@ -259,10 +260,13 @@ function [t_history, state_history] = propagateOrbit(jd0, state0_eci, dt_s, tspa
         pv_k    = sc_k.getPVCoordinates(eme2000);
         r_k     = pv_k.getPosition();
         v_k     = pv_k.getVelocity();
+        a_k     = pv_k.getAcceleration();
         t_history(k)      = elapsed;
         state_history(k,:) = [ ...
             r_k.getX(), r_k.getY(), r_k.getZ(), ...
             v_k.getX(), v_k.getY(), v_k.getZ()];
+        accel_history(k,:) = [ ...
+            a_k.getX(), a_k.getY(), a_k.getZ()];
     end
 
 end
