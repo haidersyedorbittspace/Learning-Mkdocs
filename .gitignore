@@ -1,0 +1,32 @@
+# MATLAB
+*.asv
+*.m~
+*.mex*
+*.mlapp
+*.mlx
+*.slx
+*.slxc
+*.autosave
+codegen/
+work/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+
+# Claude Code session data
+.claude/
+
+# Decompiled Java classes (from checkEGM2008 jar inspection)
+org/
+
+# GRACE-FO data (re-fetchable from PO.DAAC via earthaccess; too large to version)
+gracefo_data/
+
+# earthaccess / OPeNDAP config
+.dodsrc
