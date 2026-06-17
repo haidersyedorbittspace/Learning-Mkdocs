@@ -9,6 +9,7 @@
 *.autosave
 codegen/
 work/
+venv/
 
 # OS
 .DS_Store
