@@ -1,4 +1,4 @@
-function [t_history, state_history, accel_history] = propagateOrbit(jd0, state0_eci, dt_s, tspan_s, opts)
+function [t_history, state_history, accel_history, accel_history_ecef] = propagateOrbit(jd0, state0_eci, dt_s, tspan_s, opts)
 % propagateOrbit  High-fidelity numerical orbit propagator using Orekit.
 %
 %   [t_history, state_history] = propagateOrbit(jd0, state0_eci, dt_s, tspan_s)
@@ -36,6 +36,8 @@ function [t_history, state_history, accel_history] = propagateOrbit(jd0, state0_
 %   Outputs:
 %     t_history     - [N x 1] elapsed seconds from jd0
 %     state_history - [N x 6] Cartesian states in EME2000 [m, m/s]
+%     accel_history - [N x 3] Accelerations in EME2000 [m/s²]
+%     accel_history_ecef - [N x 3] Accelerations in ECEF [m/s²]
 
     %% Setup
     setup_orekit();
@@ -97,13 +99,13 @@ function [t_history, state_history, accel_history] = propagateOrbit(jd0, state0_
         case '2010', convention = IERSConventions.IERS_2010;
         otherwise
             error('propagateOrbit:badConvention', ...
-                'opts.iers_convention must be ''1996'', ''2003'', or ''2010''.');
+                'opts.iers_convention must be ''1996'', ''2003''  , or ''2010''.');
     end
 
     %% Reference frame (EME2000 inertial)
     utc    = TimeScalesFactory.getUTC();
     eme2000 = FramesFactory.getEME2000();
-    itrf    = FramesFactory.getITRF(convention, false);
+    itrf    = FramesFactory.getITRF(convention, true);
 
     %% Initial epoch
     jd_offset = (jd0 - 2451545.0) * 86400.0;
@@ -129,15 +131,18 @@ function [t_history, state_history, accel_history] = propagateOrbit(jd0, state0_
     vec_rtol = vec_atol * 1e-6;  % relative tolerance
 
     switch upper(opts.integrator)
-        case 'DOP853'
-            integrator = DormandPrince853Integrator( ...
-                min_s, max_s, vec_atol, vec_rtol);
-        case 'DORMAND_PRINCE_54'
-            integrator = DormandPrince54Integrator( ...
-                min_s, max_s, vec_atol, vec_rtol);
-        otherwise
-            error('propagateOrbit:badIntegrator', ...
-                'opts.integrator must be DOP853 or DORMAND_PRINCE_54.');
+    case 'DOP853'
+        integrator = DormandPrince853Integrator( ...
+            min_s, max_s, vec_atol, vec_rtol);
+    case 'DORMAND_PRINCE_54'
+        integrator = DormandPrince54Integrator( ...
+            min_s, max_s, vec_atol, vec_rtol);
+    case 'LUTHER'
+        import org.hipparchus.ode.nonstiff.LutherIntegrator;
+        integrator = LutherIntegrator(opts.step_s);
+    otherwise
+        error('propagateOrbit:badIntegrator', ...
+            'opts.integrator must be DOP853, DORMAND_PRINCE_54, or LUTHER.');
     end
 
     propagator = NumericalPropagator(integrator);
@@ -146,96 +151,7 @@ function [t_history, state_history, accel_history] = propagateOrbit(jd0, state0_
 
     %% ------------------------------------------------------------------ %%
     %% Force models
-
-    % --- Gravity field: EGM2008 ------------------------------------------
-    % Explicitly clear auto-detected readers and register only the ICGEM
-    % reader pattern-matched to the EGM2008 file name. The EGM2008
-    % coefficients file (e.g. "egm2008.gfc" or "EGM2008_to2190_TideFree.gz")
-    % must be present in orekit-data-main/.
-    GravityFieldFactory.clearPotentialCoefficientsReaders();
-    GravityFieldFactory.addPotentialCoefficientsReader( ...
-        ICGEMFormatReader('EGM2008*.gfc', false));
-    gravity_provider = GravityFieldFactory.getNormalizedProvider( ...
-        opts.gravity_degree, opts.gravity_order);
-    propagator.addForceModel( ...
-        HolmesFeatherstoneAttractionModel(itrf, gravity_provider));
-
-    % --- Third-body: Sun & Moon ------------------------------------------
-    if opts.use_third_body
-        sun  = CelestialBodyFactory.getSun();
-        moon = CelestialBodyFactory.getMoon();
-        propagator.addForceModel(ThirdBodyAttraction(sun));
-        propagator.addForceModel(ThirdBodyAttraction(moon));
-    end
-
-    % --- Atmospheric drag ------------------------------------------------
-    if opts.use_drag
-        earth_shape = OneAxisEllipsoid( ...
-            Constants.WGS84_EARTH_EQUATORIAL_RADIUS, ...
-            Constants.WGS84_EARTH_FLATTENING, ...
-            itrf);
-        sun_body   = CelestialBodyFactory.getSun();
-        drag_cross = IsotropicDrag(opts.area_drag_m2, opts.Cd);
-        if opts.use_jb2008
-            % JB2008: high-accuracy empirical model; data range limited to
-            % ~2026 — only valid for historical or near-future epochs.
-            sw_jb     = JB2008SpaceEnvironmentData( ...
-                JB2008SpaceEnvironmentData.DEFAULT_SUPPORTED_NAMES_SOLFSMY, ...
-                JB2008SpaceEnvironmentData.DEFAULT_SUPPORTED_NAMES_DTC);
-            atm_model = JB2008(sw_jb, sun_body, earth_shape);
-        else
-            % NRLMSISE-00 + CssiSpaceWeatherData: uses the same historical
-            % daily SW data file as the MATLAB-side getSpaceweatherdata.m so
-            % F10.7 and Ap inputs are identical on both ends.
-            cssi      = CssiSpaceWeatherData( ...
-                CssiSpaceWeatherData.DEFAULT_SUPPORTED_NAMES);
-            atm_model = NRLMSISE00(cssi, sun_body, earth_shape);
-        end
-        propagator.addForceModel(DragForce(atm_model, drag_cross));
-    end
-
-    % --- Solar radiation pressure ----------------------------------------
-    if opts.use_srp
-        sun_body   = CelestialBodyFactory.getSun();
-        earth_srp  = OneAxisEllipsoid( ...
-            Constants.WGS84_EARTH_EQUATORIAL_RADIUS, ...
-            Constants.WGS84_EARTH_FLATTENING, ...
-            itrf);
-        srp_cross  = IsotropicRadiationSingleCoefficient( ...
-            opts.area_srp_m2, opts.Cr);
-        propagator.addForceModel( ...
-            SolarRadiationPressure(sun_body, earth_srp, srp_cross));
-    end
-
-    % --- General relativity ----------------------------------------------
-    if opts.use_relativity
-        propagator.addForceModel(Relativity(mu));
-    end
-
-    % --- Solid Earth tides -----------------------------------------------
-    % Deformation of the solid Earth by Sun and Moon; uses the same
-    % normalized gravity provider so Love/Shida numbers are consistent.
-    if opts.use_solid_tides
-        sun_body  = CelestialBodyFactory.getSun();
-        moon_body = CelestialBodyFactory.getMoon();
-        propagator.addForceModel( ...
-            SolidTides(itrf, gravity_provider, convention, ...
-                       sun_body, moon_body));
-    end
-
-    % --- Ocean tides (FES2004) -------------------------------------------
-    % Requires FES2004-format coefficients in orekit-data-main/.
-    % Truncated at degree/order 50 to balance accuracy and cost.
-    if opts.use_ocean_tides
-        propagator.addForceModel( ...
-            OceanTides(itrf, ...
-                       Constants.WGS84_EARTH_EQUATORIAL_RADIUS, ...
-                       mu, ...
-                       min(opts.gravity_degree, 50), ...
-                       min(opts.gravity_order,  50), ...
-                       convention, ...
-                       TimeScalesFactory.getUT1(convention, false)));
-    end
+    addForceModels(propagator, itrf, mu, opts);
 
     %% ------------------------------------------------------------------ %%
     %% Register ephemeris generator before propagation (Orekit 13.x API)
@@ -252,21 +168,26 @@ function [t_history, state_history, accel_history] = propagateOrbit(jd0, state0_
     t_history     = zeros(n_pts, 1);
     state_history = zeros(n_pts, 6);
     accel_history = zeros(n_pts, 3);
+    accel_history_ecef = zeros(n_pts, 3);
 
     for k = 1:n_pts
         elapsed = (k - 1) * dt_s;
         t_k     = t0.shiftedBy(elapsed);
         sc_k    = ephem.propagate(t_k);
         pv_k    = sc_k.getPVCoordinates(eme2000);
+        pv_k1   = sc_k.getPVCoordinates(itrf);
         r_k     = pv_k.getPosition();
         v_k     = pv_k.getVelocity();
-        a_k     = pv_k.getAcceleration();
+        a_k     = pv_k.getAcceleration();   
+        a_k1    = pv_k1.getAcceleration();  % in ECEF (for comparison with accelMatlabSH)
         t_history(k)      = elapsed;
         state_history(k,:) = [ ...
             r_k.getX(), r_k.getY(), r_k.getZ(), ...
             v_k.getX(), v_k.getY(), v_k.getZ()];
         accel_history(k,:) = [ ...
             a_k.getX(), a_k.getY(), a_k.getZ()];
+        accel_history_ecef(k,:) = [ ...
+            a_k1.getX(), a_k1.getY(), a_k1.getZ()];    
     end
 
 end
@@ -277,11 +198,11 @@ function opts = applyDefaults(opts)
     if ~isfield(opts, 'gravity_order'),   opts.gravity_order   = 180;     end
     if ~isfield(opts, 'use_drag'),        opts.use_drag        = true;    end
     if ~isfield(opts, 'use_jb2008'),     opts.use_jb2008      = false;   end
-    if ~isfield(opts, 'use_srp'),         opts.use_srp         = true;    end
-    if ~isfield(opts, 'use_third_body'),  opts.use_third_body  = true;    end
-    if ~isfield(opts, 'use_relativity'),  opts.use_relativity  = true;    end
-    if ~isfield(opts, 'use_solid_tides'), opts.use_solid_tides = true;    end
-    if ~isfield(opts, 'use_ocean_tides'), opts.use_ocean_tides = true;    end
+    if ~isfield(opts, 'use_srp'),         opts.use_srp         = false;   end
+    if ~isfield(opts, 'use_third_body'),  opts.use_third_body  = false;   end
+    if ~isfield(opts, 'use_relativity'),  opts.use_relativity  = false;   end
+    if ~isfield(opts, 'use_solid_tides'), opts.use_solid_tides = false;   end
+    if ~isfield(opts, 'use_ocean_tides'), opts.use_ocean_tides = false;   end
     if ~isfield(opts, 'mass_kg'),         opts.mass_kg         = 100.0;   end
     if ~isfield(opts, 'Cd'),              opts.Cd              = 2.2;     end
     if ~isfield(opts, 'Cr'),              opts.Cr              = 1.8;     end
