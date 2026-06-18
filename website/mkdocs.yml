@@ -5,8 +5,10 @@ theme:
   font:
     text: 'Roboto'
     code: 'Roboto Mono'
-  icon:
-    logo: fontawesome/solid/w
+  logo: assets/logo.png
+  favicon: assets/favicon.ico
+  features:
+    - navigation.footer
   palette:
   #Dark Mode
   - scheme: slate
@@ -28,4 +30,21 @@ markdown_extensions:
   - pymdownx.emoji:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: _span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets   
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true 
 
+  - admonition
+  - pymdownx.details
+
+copyright: Copyright &copy; 2026 Syed Haider Ali
